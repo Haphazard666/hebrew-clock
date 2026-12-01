@@ -10,14 +10,16 @@
 #include <Fonts/FreeSans12pt7b.h>
 #include <RTClib.h>
 
-// XIAO ESP32C3 → Waveshare 7.5" V2 wiring
-#define EPD_CS   D2
+// Seeed XIAO 7.5" ePaper Panel (XIAO ESP32C3) wiring
+// Per Seeed wiki: CS=GPIO3(D1), DC=GPIO5(D3), RST=GPIO2(D0), BUSY=GPIO4(D2)
+// Note: differs from the Waveshare 7.5" V2 hand-wiring (CS/BUSY swapped).
+#define EPD_CS   D1
 #define EPD_DC   D3
 #define EPD_RST  D0
-#define EPD_BUSY D1
+#define EPD_BUSY D2
 
 GxEPD2_BW<GxEPD2_750_T7, 16> display(
-    GxEPD2_750_T7(EPD_CS, EPD_DC, EPD_RST, -1)
+    GxEPD2_750_T7(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY)
 );
 
 static uint8_t pngBuf[30000];
@@ -411,7 +413,6 @@ void setup() {
                        "Then open:   " + ip);
     });
 
-    wm.resetSettings();
     if (!wm.autoConnect("EPaper-Setup")) {
         Serial.println("WiFi failed — restarting");
         ESP.restart();
