@@ -73,14 +73,16 @@ async def test_kuma_down_minutes(monkeypatch):
             return httpx.Response(200, json={"heartbeatList": {
                 "1": [{"status": 1, "time": fmt(30)}, {"status": 0, "time": fmt(12)}, {"status": 0, "time": fmt(1)}],
                 "2": [{"status": 1, "time": fmt(1)}],
+                "3": [{"status": 0, "time": fmt(20)}],
             }})
         return httpx.Response(200, json={"publicGroupList": [{"monitorList": [
-            {"id": 1, "name": "Dell"}, {"id": 2, "name": "VPS"}]}]})
+            {"id": 1, "name": "Dell"}, {"id": 2, "name": "VPS"}, {"id": 3, "name": "Internal", "type": "group"}]}]})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
         lab = await d._kuma(c)
     assert lab["ok"] is False
-    assert lab["down"][0]["name"] == "Dell" and 11 <= lab["down"][0]["minutes"] <= 12
+    assert [x["name"] for x in lab["down"]] == ["Dell"]  # group entry ignored
+    assert 11 <= lab["down"][0]["minutes"] <= 12
 
 
 def test_shabbat_window():

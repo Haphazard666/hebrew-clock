@@ -156,7 +156,9 @@ async def _kuma(client: httpx.AsyncClient) -> dict | None:
     async def fetch():
         page = (await client.get(f"{base}/api/status-page/{slug}")).raise_for_status().json()
         beats = (await client.get(f"{base}/api/status-page/heartbeat/{slug}")).raise_for_status().json()
-        names = {m["id"]: m["name"] for g in page.get("publicGroupList", []) for m in g.get("monitorList", [])}
+        # Group monitors only say "something inside is down"; show the real services.
+        names = {m["id"]: m["name"] for g in page.get("publicGroupList", [])
+                 for m in g.get("monitorList", []) if m.get("type") != "group"}
         now = datetime.datetime.now(datetime.timezone.utc)
         down = []
         for mid, name in names.items():
