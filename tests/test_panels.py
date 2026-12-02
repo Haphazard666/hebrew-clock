@@ -1,5 +1,6 @@
 import io
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -16,6 +17,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "config_dir", tmp_path)
     monkeypatch.setattr(settings, "admin_password", "pw-test")
     with TestClient(app) as c:
+        # no network in tests: every outside call fails fast, sources give None
+        app.state.http_client = httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda req: httpx.Response(503)))
         yield c
 
 
