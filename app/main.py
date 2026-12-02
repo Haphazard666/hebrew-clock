@@ -10,6 +10,7 @@ from loguru import logger
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api.v1.router import router
+from app.api.v1.panels import router as panels_router
 from app.core.config import settings
 from app.services.clock import log_available_fonts
 
@@ -33,6 +34,7 @@ app = FastAPI(
 
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.forwarded_allow_ips)
 app.include_router(router)
+app.include_router(panels_router)
 
 _APP_DIR = Path(__file__).parent  # = app/
 app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")

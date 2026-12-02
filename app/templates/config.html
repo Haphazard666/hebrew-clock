@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הגדרות שעון ePaper</title>
+<style>
+  :root { --fg:#111; --muted:#555; --line:#ccc; --bg:#f6f6f4; --card:#fff; --accent:#1d4ed8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Arial, sans-serif; color:var(--fg); background:var(--bg); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 20px; background:#111; color:#fff; }
+  header h1 { font-size:18px; margin:0; flex:1 1 auto; }
+  header label, header select, header button { font-size:14px; }
+  main { display:flex; flex-wrap:wrap; gap:20px; padding:20px; align-items:flex-start; }
+  .col-form { flex: 1 1 420px; min-width:0; display:flex; flex-direction:column; gap:16px; }
+  .col-preview { flex: 1 1 820px; position:sticky; top:12px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  section h2 { font-size:15px; margin:0 0 10px; }
+  .grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:10px 14px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  label.inline { flex-direction:row; align-items:center; gap:8px; color:var(--fg); }
+  input, select, button { font:inherit; font-size:14px; }
+  input[type=text], input[type=number], input[type=time], select { padding:7px 8px; border:1px solid #999; border-radius:6px; background:#fff; color:var(--fg); min-height:36px; }
+  button { padding:8px 14px; border-radius:6px; border:1px solid #333; background:#fff; color:#111; cursor:pointer; min-height:36px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  .slot { display:flex; gap:10px; align-items:flex-start; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; background:#fff; }
+  .slot.dragging { opacity:.5; }
+  .slot .handle { cursor:grab; padding:6px 4px; font-weight:700; color:var(--muted); user-select:none; }
+  .slot .body { flex:1 1 auto; display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .slot .tools { display:flex; flex-direction:column; gap:4px; }
+  .slot .tools button { padding:4px 10px; min-height:32px; }
+  .settings { display:flex; flex-wrap:wrap; gap:8px 12px; }
+  .settings label { min-width:180px; flex:1 1 180px; }
+  .checks { display:flex; flex-wrap:wrap; gap:6px 14px; }
+  .preview-box { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .preview-box img { width:100%; max-width:800px; aspect-ratio:800/480; display:block; border:1px solid #333; background:#fff; image-rendering:pixelated; }
+  .scen { display:flex; gap:8px; margin:10px 0; flex-wrap:wrap; }
+  .scen button[aria-pressed=true] { background:#111; color:#fff; }
+  .status { font-size:13px; color:var(--muted); min-height:18px; }
+  .note { font-size:12px; color:var(--muted); }
+  .rule { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-end; padding:8px 0; border-top:1px solid var(--line); }
+  .rule:first-of-type { border-top:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>הגדרות שעון ePaper</h1>
+  <label class="inline" style="color:#fff">פאנל
+    <select id="panelSel" aria-label="בחירת פאנל"></select>
+  </label>
+  <button id="newPanel" type="button">פאנל חדש</button>
+</header>
+<main>
+  <div class="col-form">
+    <section>
+      <h2>כללי</h2>
+      <div class="grid">
+        <label>שם<input id="name" type="text"></label>
+        <label>גופן<select id="font"></select></label>
+        <label>שורת תאריך
+          <select id="date_line">
+            <option value="gregorian">לועזי</option>
+            <option value="jewish">עברי</option>
+            <option value="both">שניהם</option>
+          </select>
+        </label>
+        <label class="inline"><input id="analog" type="checkbox"> שעון מחוגים</label>
+        <label>מיקום (שם)<input id="loc_name" type="text"></label>
+        <label>קו רוחב / קו אורך
+          <span style="display:flex; gap:6px">
+            <input id="lat" type="number" step="0.0001" aria-label="קו רוחב" style="flex:1">
+            <input id="lon" type="number" step="0.0001" aria-label="קו אורך" style="flex:1">
+          </span>
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>עמודה צדדית (3 עד 6 שורות)</h2>
+      <div id="slots"></div>
+      <button id="addSlot" type="button">הוספת שורה</button>
+      <p class="note" id="entNote"></p>
+    </section>
+
+    <section>
+      <h2>מצב שבת</h2>
+      <div class="grid">
+        <label class="inline"><input id="sh_en" type="checkbox"> פעיל</label>
+        <label>דקות לפני הדלקת נרות<input id="sh_min" type="number" min="0" max="600"></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>באנר התראה</h2>
+      <div class="rule">
+        <label class="inline"><input id="r_door" type="checkbox"> דלת לא נעולה</label>
+        <label>מ-<input id="r_door_s" type="time"></label>
+        <label>עד<input id="r_door_e" type="time"></label>
+      </div>
+      <div class="rule">
+        <label class="inline"><input id="r_lab" type="checkbox"> שירות במעבדה לא מגיב</label>
+        <label>אחרי (דקות)<input id="r_lab_m" type="number" min="1" max="240"></label>
+      </div>
+      <div class="rule">
+        <label class="inline"><input id="r_ac" type="checkbox"> מזגן דולק ואין איש בבית</label>
+        <label>ישות נוכחות<select id="r_ac_p"></select></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>שינה (תמונת לילה)</h2>
+      <div class="grid">
+        <label class="inline"><input id="sl_en" type="checkbox"> פעיל</label>
+        <span></span>
+        <label>מ-<input id="sl_s" type="time"></label>
+        <label>עד<input id="sl_e" type="time"></label>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-preview">
+    <div class="preview-box">
+      <img id="preview" alt="תצוגה מקדימה של הפאנל">
+      <div class="scen" role="group" aria-label="תרחיש לתצוגה מקדימה">
+        <button type="button" data-scen="normal" aria-pressed="true">רגיל</button>
+        <button type="button" data-scen="attention" aria-pressed="false">התראה</button>
+        <button type="button" data-scen="shabbat" aria-pressed="false">שבת</button>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+        <button id="save" class="primary" type="button">שמירה</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+      <p class="note">התצוגה המקדימה משתמשת בנתוני דוגמה. הפאנל מתעדכן תוך דקה אחרי שמירה.</p>
+      <p class="note">כתובת לפאנל: <code id="panelUrl"></code></p>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const MODULE_SETTINGS = {
+  temperature: [["outdoor","sensor","חיישן בחוץ"],["indoor","sensor","חיישן בבית"]],
+  zmanim: [["zman","@zman","זמן"]],
+  door: [["entity","lock","מנעול"]],
+  boiler: [["entity","switch","דוד"]],
+  ac: [["entities","climate*","מזגנים"],["style","@acstyle","תצוגה"]],
+  lab: [], empty: [],
+};
+const FIXED = {
+  "@zman": [["sunset","שקיעה"],["sunrise","זריחה"]],
+  "@acstyle": [["summary","סיכום"],["per_unit","לפי מזגן"]],
+};
+let panelId = "office", cfg = null, modules = {}, entities = {}, scenario = "normal", timer = null, dirty = false;
+
+async function api(path, opts={}) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.text()) || r.status);
+  return r;
+}
+
+async function loadEntities() {
+  let sample = false;
+  for (const d of ["sensor","lock","switch","climate","person"]) {
+    const j = await (await api(`/api/ha/entities?domain=${d}`)).json();
+    entities[d] = j.entities; sample = sample || j.sample;
+  }
+  $("entNote").textContent = sample ? "רשימות הישויות הן דוגמה עד חיבור Home Assistant." : "";
+  fillSelect($("r_ac_p"), [["", "—"], ...entities.person.map(e => [e.entity_id, e.name])]);
+}
+
+function fillSelect(sel, pairs, value) {
+  sel.innerHTML = "";
+  for (const [v, t] of pairs) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
+  if (value !== undefined) sel.value = value;
+}
+
+async function loadPanels() {
+  const j = await (await api("/api/panels")).json();
+  const ids = j.panels.includes(panelId) ? j.panels : [panelId, ...j.panels];
+  fillSelect($("panelSel"), ids.map(i => [i, i]), panelId);
+}
+
+async function loadPanel(id) {
+  panelId = id;
+  const j = await (await api(`/api/panels/${id}`)).json();
+  cfg = j.config; modules = j.modules;
+  fillSelect($("font"), j.fonts.map(f => [f, f]));
+  toForm(); renderSlots(); schedulePreview();
+  $("panelUrl").textContent = `${location.origin}/panel/${id}.png`;
+  dirty = false; setStatus("");
+}
+
+function toForm() {
+  $("name").value = cfg.name; $("font").value = cfg.font; $("date_line").value = cfg.date_line;
+  $("analog").checked = cfg.analog;
+  $("loc_name").value = cfg.location.name; $("lat").value = cfg.location.lat; $("lon").value = cfg.location.lon;
+  $("sh_en").checked = cfg.shabbat.enabled; $("sh_min").value = cfg.shabbat.minutes_before;
+  const a = cfg.attention;
+  $("r_door").checked = a.door_night.enabled; $("r_door_s").value = a.door_night.start; $("r_door_e").value = a.door_night.end;
+  $("r_lab").checked = a.lab_down.enabled; $("r_lab_m").value = a.lab_down.minutes;
+  $("r_ac").checked = a.ac_away.enabled; $("r_ac_p").value = a.ac_away.presence_entity;
+  $("sl_en").checked = cfg.sleep.enabled; $("sl_s").value = cfg.sleep.start; $("sl_e").value = cfg.sleep.end;
+}
+
+function fromForm() {
+  cfg.name = $("name").value; cfg.font = $("font").value; cfg.date_line = $("date_line").value;
+  cfg.analog = $("analog").checked;
+  cfg.location = { name: $("loc_name").value, lat: parseFloat($("lat").value), lon: parseFloat($("lon").value) };
+  cfg.shabbat = { enabled: $("sh_en").checked, minutes_before: parseInt($("sh_min").value || "0") };
+  cfg.attention = {
+    door_night: { enabled: $("r_door").checked, start: $("r_door_s").value, end: $("r_door_e").value },
+    lab_down: { enabled: $("r_lab").checked, minutes: parseInt($("r_lab_m").value || "5") },
+    ac_away: { enabled: $("r_ac").checked, presence_entity: $("r_ac_p").value },
+  };
+  cfg.sleep = { enabled: $("sl_en").checked, start: $("sl_s").value, end: $("sl_e").value };
+}
+
+function renderSlots() {
+  const box = $("slots"); box.innerHTML = "";
+  cfg.slots.forEach((slot, i) => {
+    const row = document.createElement("div");
+    row.className = "slot"; row.draggable = true; row.dataset.i = i;
+    row.innerHTML = `<span class="handle" aria-hidden="true">⋮⋮</span><div class="body"></div>
+      <div class="tools">
+        <button type="button" data-act="up" aria-label="הזזה למעלה">▲</button>
+        <button type="button" data-act="down" aria-label="הזזה למטה">▼</button>
+        <button type="button" data-act="del" aria-label="מחיקת שורה">✕</button>
+      </div>`;
+    const body = row.querySelector(".body");
+    const lab = document.createElement("label"); lab.textContent = `שורה ${i + 1}`;
+    const sel = document.createElement("select");
+    fillSelect(sel, Object.entries(modules), slot.module);
+    sel.onchange = () => { slot.module = sel.value; slot.settings = {}; changed(); renderSlots(); };
+    lab.appendChild(sel); body.appendChild(lab);
+    const sets = document.createElement("div"); sets.className = "settings";
+    for (const [key, kind, title] of MODULE_SETTINGS[slot.module] || []) sets.appendChild(settingField(slot, key, kind, title));
+    body.appendChild(sets);
+    row.querySelectorAll("[data-act]").forEach(b => b.onclick = () => slotAct(i, b.dataset.act));
+    row.addEventListener("dragstart", () => row.classList.add("dragging"));
+    row.addEventListener("dragend", () => { row.classList.remove("dragging"); reorderFromDom(); });
+    box.appendChild(row);
+  });
+  $("addSlot").disabled = cfg.slots.length >= 6;
+}
+
+function settingField(slot, key, kind, title) {
+  const lab = document.createElement("label"); lab.textContent = title;
+  if (kind.endsWith("*")) {
+    const wrap = document.createElement("div"); wrap.className = "checks";
+    const cur = new Set(slot.settings[key] || []);
+    for (const e of entities[kind.slice(0, -1)] || []) {
+      const l = document.createElement("label"); l.className = "inline";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = cur.has(e.entity_id);
+      cb.onchange = () => { cb.checked ? cur.add(e.entity_id) : cur.delete(e.entity_id); slot.settings[key] = [...cur]; changed(); };
+      l.append(cb, e.name); wrap.appendChild(l);
+    }
+    lab.appendChild(wrap); return lab;
+  }
+  const sel = document.createElement("select");
+  const pairs = kind.startsWith("@") ? FIXED[kind] : [["", "—"], ...(entities[kind] || []).map(e => [e.entity_id, `${e.name} (${e.entity_id})`])];
+  fillSelect(sel, pairs, slot.settings[key] ?? pairs[0][0]);
+  sel.onchange = () => { slot.settings[key] = sel.value; changed(); };
+  lab.appendChild(sel); return lab;
+}
+
+function slotAct(i, act) {
+  const s = cfg.slots;
+  if (act === "up" && i > 0) [s[i - 1], s[i]] = [s[i], s[i - 1]];
+  if (act === "down" && i < s.length - 1) [s[i + 1], s[i]] = [s[i], s[i + 1]];
+  if (act === "del") { if (s.length <= 3) { setStatus("מינימום 3 שורות"); return; } s.splice(i, 1); }
+  changed(); renderSlots();
+}
+
+$("slots").addEventListener("dragover", (e) => {
+  e.preventDefault();
+  const box = $("slots"), dragging = box.querySelector(".dragging"); if (!dragging) return;
+  const after = [...box.querySelectorAll(".slot:not(.dragging)")].find(el => e.clientY < el.getBoundingClientRect().top + el.offsetHeight / 2);
+  after ? box.insertBefore(dragging, after) : box.appendChild(dragging);
+});
+function reorderFromDom() {
+  const order = [...$("slots").querySelectorAll(".slot")].map(el => cfg.slots[+el.dataset.i]);
+  cfg.slots = order; changed(); renderSlots();
+}
+
+$("addSlot").onclick = () => { if (cfg.slots.length < 6) { cfg.slots.push({ module: "empty", settings: {} }); changed(); renderSlots(); } };
+
+function changed() { dirty = true; setStatus("יש שינויים שלא נשמרו"); schedulePreview(); }
+function setStatus(t) { $("status").textContent = t; }
+
+function schedulePreview() { clearTimeout(timer); timer = setTimeout(preview, 300); }
+async function preview() {
+  fromForm();
+  try {
+    const r = await api(`/api/panels/${panelId}/preview?scenario=${scenario}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
+    const url = URL.createObjectURL(await r.blob());
+    const img = $("preview"); const old = img.src; img.src = url; if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+  } catch (e) { setStatus("שגיאה בתצוגה: " + e.message); }
+}
+
+$("save").onclick = async () => {
+  fromForm();
+  try {
+    await api(`/api/panels/${panelId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
+    dirty = false; setStatus("נשמר"); loadPanels();
+  } catch (e) { setStatus("השמירה נכשלה: " + e.message); }
+};
+
+document.querySelectorAll(".scen button").forEach(b => b.onclick = () => {
+  scenario = b.dataset.scen;
+  document.querySelectorAll(".scen button").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  schedulePreview();
+});
+
+document.querySelectorAll(".col-form input, .col-form select").forEach(el => {
+  if (!el.closest("#slots")) el.addEventListener("change", changed);
+});
+
+$("panelSel").onchange = () => {
+  if (dirty && !confirm("יש שינויים שלא נשמרו. לעבור בכל זאת?")) { $("panelSel").value = panelId; return; }
+  loadPanel($("panelSel").value);
+};
+$("newPanel").onclick = () => {
+  const id = (prompt("מזהה פאנל (אותיות קטנות באנגלית, ספרות, - או _)") || "").trim();
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)) { if (id) setStatus("מזהה לא תקין"); return; }
+  const o = document.createElement("option"); o.value = id; o.textContent = id; $("panelSel").appendChild(o);
+  $("panelSel").value = id; loadPanel(id);
+};
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+(async () => {
+  try { await loadEntities(); await loadPanels(); await loadPanel(panelId); }
+  catch (e) { setStatus("שגיאה בטעינה: " + e.message); }
+})();
+</script>
+</body>
+</html>
