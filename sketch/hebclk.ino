@@ -30,6 +30,8 @@ Preferences prefs;
 WebServer   server(80);
 
 String   imageUrl;
+String   webPass;   // settings page login (user "admin"); empty = page disabled
+String   apPass;    // EPaper-Setup hotspot password (WPA2, 8+ chars); empty = open hotspot (first setup only)
 uint32_t refreshInterval  = 60;
 uint32_t lastRefresh      = 0;
 uint8_t  refreshCount     = 0;
@@ -204,7 +206,21 @@ static const char* FONTS[] = {
     "Heebo-Bold", "NotoSansHebrew-Bold"
 };
 
+// Settings page login (decision 2a). No password set = page disabled; set it in the Wi-Fi setup portal.
+bool checkAuth() {
+    if (webPass.length() == 0) {
+        server.send(403, "text/plain", "Settings page disabled: set a settings password in the Wi-Fi setup portal.");
+        return false;
+    }
+    if (!server.authenticate("admin", webPass.c_str())) {
+        server.requestAuthentication(BASIC_AUTH, "ePaper");
+        return false;
+    }
+    return true;
+}
+
 void handleRoot() {
+    if (!checkAuth()) return;
     String fontOptions;
     for (const char* f : FONTS) {
         fontOptions += "<option value=\"";
@@ -230,6 +246,7 @@ void handleRoot() {
 }
 
 void handleConfig() {
+    if (!checkAuth()) return;
     if (server.hasArg("url") && server.arg("url").length() > 0)
         imageUrl = server.arg("url");
     if (server.hasArg("font"))
@@ -287,11 +304,16 @@ void fetchAndDisplay() {
     String url = buildFetchUrl();
     Serial.printf("Fetching: %s\n", url.c_str());
 
+    // Plain http for the LAN server (Haphazard hebclk), https kept for public servers.
     WiFiClientSecure secureClient;
     secureClient.setInsecure();
+    WiFiClient plainClient;
+    bool tls = url.startsWith("https://");
 
     HTTPClient http;
-    if (!http.begin(secureClient, url)) {
+    http.setTimeout(15000);
+    bool ok = tls ? http.begin(secureClient, url) : http.begin(plainClient, url);
+    if (!ok) {
         Serial.println("HTTP begin failed");
         return;
     }
@@ -390,17 +412,29 @@ void setup() {
     do { display.fillScreen(GxEPD_WHITE); } while (display.nextPage());
     Serial.println("ePaper initialized");
 
-    WiFiManagerParameter paramUrl("image_url", "Image URL", "", 256);
+    prefs.begin("epaper", true);
+    webPass = prefs.getString("web_pass", "");
+    apPass  = prefs.getString("ap_pass",  "");
+    prefs.end();
+
+    WiFiManagerParameter paramUrl("image_url", "Image URL", "http://10.0.0.49:8765/panel/office.png", 256);
     WiFiManagerParameter paramMin("refresh_min", "Refresh (seconds)", "60", 5);
+    WiFiManagerParameter paramWeb("web_pass", "Settings page password (user admin)", "", 64, "type='password'");
+    WiFiManagerParameter paramAp("ap_pass", "Setup hotspot password (8+ chars)", "", 64, "type='password'");
 
     WiFiManager wm;
     wm.addParameter(&paramUrl);
     wm.addParameter(&paramMin);
+    wm.addParameter(&paramWeb);
+    wm.addParameter(&paramAp);
 
     wm.setSaveParamsCallback([&]() {
         prefs.begin("epaper", false);
         prefs.putString("url",    String(paramUrl.getValue()));
         prefs.putUInt("interval", (uint32_t)atoi(paramMin.getValue()));
+        // Passwords: only stored when given, so a later re-setup can leave them as they are.
+        if (strlen(paramWeb.getValue()) > 0) prefs.putString("web_pass", String(paramWeb.getValue()));
+        if (strlen(paramAp.getValue())  >= 8) prefs.putString("ap_pass",  String(paramAp.getValue()));
         prefs.end();
     });
 
@@ -413,7 +447,11 @@ void setup() {
                        "Then open:   " + ip);
     });
 
-    if (!wm.autoConnect("EPaper-Setup")) {
+    // Hotspot is open only until a hotspot password has been saved (first setup).
+    bool apOk = apPass.length() >= 8
+        ? wm.autoConnect("EPaper-Setup", apPass.c_str())
+        : wm.autoConnect("EPaper-Setup");
+    if (!apOk) {
         Serial.println("WiFi failed — restarting");
         ESP.restart();
     }
@@ -425,6 +463,8 @@ void setup() {
 
     prefs.begin("epaper", true);
     imageUrl         = prefs.getString("url",         "");
+    webPass          = prefs.getString("web_pass",    "");
+    apPass           = prefs.getString("ap_pass",     "");
     refreshInterval  = prefs.getUInt("interval",      60);
     selectedFont     = prefs.getString("font",        "NotoSansHebrew-Bold");
     location         = prefs.getString("location",    "Tel Aviv");
