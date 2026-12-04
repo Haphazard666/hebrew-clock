@@ -1,9 +1,9 @@
 """One-time Google Tasks sign-in: prints a refresh token for .env.
 
-Run inside the hebclk image on the Dell, with the port published to the
-Dell's loopback only, then tunnel it from the machine with the browser:
+Standalone (stdlib + httpx only), so it also runs in an older hebclk image:
 
-  docker compose run --rm -p 127.0.0.1:8099:8099 hebclk python -m app.tools.google_auth
+  curl -fsSL <raw url of this file> | docker run --rm -i -p 127.0.0.1:8099:8099 \
+      --env-file /srv/hebclk/.env hebclk-local:<tag> python -
   ssh -L 8099:127.0.0.1:8099 <dell>      # on the laptop, then open the printed URL
 
 Needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (OAuth client type "Desktop
@@ -13,13 +13,15 @@ GOOGLE_REFRESH_TOKEN line into .env by hand.
 from __future__ import annotations
 
 import http.server
+import os
 import secrets
 import sys
 import urllib.parse
 
 import httpx
 
-from app.core.config import settings
+CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 
 SCOPE = "https://www.googleapis.com/auth/tasks.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -29,12 +31,12 @@ REDIRECT = f"http://localhost:{PORT}/"
 
 
 def main() -> int:
-    if not (settings.google_client_id and settings.google_client_secret):
+    if not (CLIENT_ID and CLIENT_SECRET):
         print("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set", file=sys.stderr)
         return 2
     state = secrets.token_urlsafe(16)
     url = AUTH_URL + "?" + urllib.parse.urlencode({
-        "client_id": settings.google_client_id,
+        "client_id": CLIENT_ID,
         "redirect_uri": REDIRECT,
         "response_type": "code",
         "scope": SCOPE,
@@ -70,8 +72,8 @@ def main() -> int:
 
     r = httpx.post(TOKEN_URL, data={
         "code": result["code"],
-        "client_id": settings.google_client_id,
-        "client_secret": settings.google_client_secret,
+        "client_id": CLIENT_ID,
+        "client_secret": CLIENT_SECRET,
         "redirect_uri": REDIRECT,
         "grant_type": "authorization_code",
     }, timeout=15)
