@@ -115,6 +115,9 @@ class PanelConfig(BaseModel):
     attention: Attention = Field(default_factory=Attention)
     sleep: Sleep = Field(default_factory=Sleep)
     tasks: Tasks = Field(default_factory=Tasks)
+    # Ask the panel for a full (flashing) refresh every N minutes to clear
+    # partial-refresh ghosting; 0 = never. Needs firmware v3 (X-Full-Refresh).
+    full_refresh_min: int = Field(default=10, ge=0, le=60)
 
     @field_validator("font")
     @classmethod

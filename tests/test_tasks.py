@@ -168,3 +168,20 @@ def test_preview_tasks_scenario(client):
 
 def test_sample_tasks_have_titles():
     assert all(t["title"] for t in SAMPLE_TASKS)
+
+
+def test_task_titles_wrap_not_shrink():
+    cfg = PanelConfig(tasks=Tasks(enabled=True))
+    d = dict(sample_data(), force_view="tasks",
+             tasks=[{"title": "order new gas balloons for the kitchen and the grill", "due": None}])
+    img = Image.open(io.BytesIO(render_panel(cfg, d, _at(10, 0))))
+    assert img.size == (800, 480)
+
+
+def test_full_refresh_header(client, monkeypatch):
+    from app.api.v1 import panels as api
+    monkeypatch.setattr(api, "israel_now", lambda: _at(10, 20))
+    assert client.get("/panel/office.png").headers.get("x-full-refresh") == "1"
+    monkeypatch.setattr(api, "israel_now", lambda: _at(10, 21))
+    assert "x-full-refresh" not in client.get("/panel/office.png").headers
+    assert api.full_refresh_due(PanelConfig(full_refresh_min=0), 0) is False
