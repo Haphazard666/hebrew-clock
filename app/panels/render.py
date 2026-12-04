@@ -111,6 +111,10 @@ def _icon(d: ImageDraw.ImageDraw, name: str, cx: int, cy: int, s: int, fill: int
             t = math.radians(-90 + i * 36)
             pts.append((cx + r * math.cos(t), cy + r * math.sin(t)))
         d.polygon(pts, outline=fill, width=w)
+    elif name == "check":
+        d.rectangle([cx - h * 0.85, cy - h * 0.85, cx + h * 0.85, cy + h * 0.85], outline=fill, width=w)
+        d.line([cx - h * 0.5, cy, cx - h * 0.1, cy + h * 0.45, cx + h * 0.55, cy - h * 0.5],
+               fill=fill, width=w + 1, joint="curve")
     elif name in ("sun", "sun_cloud", "cloud", "cloud_rain", "cloud_snow", "thunder"):
         clock._draw_weather_icon(d, cx, cy, name, size=int(s * 0.7))
 
@@ -213,6 +217,32 @@ MODULES = {
 }
 
 
+def due_label(due: str | None, today: datetime.date) -> tuple[str | None, bool]:
+    """(label, overdue) for a task's due date."""
+    if not due:
+        return None, False
+    try:
+        d = datetime.date.fromisoformat(due)
+    except ValueError:
+        return None, False
+    if d < today:
+        return "בְּאִחוּר", True
+    if d == today:
+        return "הַיּוֹם", False
+    if d == today + datetime.timedelta(days=1):
+        return "מָחָר", False
+    return f"{d.day}/{d.month}", False
+
+
+def _mod_task(c, box, task: dict, show_due: bool, today: datetime.date, more: int = 0) -> None:
+    label, overdue = due_label(task.get("due"), today)
+    small = label if show_due else None
+    if more:
+        extra = f"+{more} נוספות"
+        small = f"{small} · {extra}" if small else extra
+    _row(c, box, "check", task["title"], small, inverted=overdue)
+
+
 # ── modes ─────────────────────────────────────────────
 
 def attention_items(cfg: PanelConfig, data: dict, now: datetime.datetime) -> list[tuple[str, str]]:
@@ -269,6 +299,40 @@ def _draw_shabbat(c: _Ctx, box, data: dict) -> None:
         if i:
             c.d.line([x0, ry0, x1, ry0], fill=0, width=2)
         _row(c, (x0, ry0, x1, ry1), icon, t, label)
+
+
+def side_view(cfg: PanelConfig, data: dict, now: datetime.datetime) -> str:
+    """"slots" (the module column) or "tasks" (weather + Google Tasks)."""
+    forced = data.get("force_view")
+    if forced in ("slots", "tasks"):
+        return forced
+    if not cfg.tasks.enabled or not data.get("tasks"):
+        return "slots"
+    cycle = cfg.tasks.clock_min + cfg.tasks.tasks_min
+    return "tasks" if (now.hour * 60 + now.minute) % cycle >= cfg.tasks.clock_min else "slots"
+
+
+def _draw_tasks_column(c: _Ctx, cfg: PanelConfig, col, data: dict, now: datetime.datetime) -> None:
+    """Weather row on top (the panel's temperature slot settings if it has one),
+    then one row per open task; the last row counts the rest."""
+    x0, top, x1, y1 = col
+    n = len(cfg.slots)
+    temp_slot = next((s for s in cfg.slots if s.module == "temperature"), Slot(module="temperature"))
+    tasks = data.get("tasks") or []
+    shown = tasks[: n - 1]
+    more = max(0, len(tasks) - len(shown))
+    rh = (y1 - top) / n
+    for i in range(n):
+        ry0 = int(top + i * rh)
+        ry1 = int(top + (i + 1) * rh)
+        if i:
+            c.d.line([x0, ry0, x1, ry0], fill=0, width=2)
+        box = (x0, ry0, x1, ry1)
+        if i == 0:
+            _mod_temperature(c, box, temp_slot, data)
+        elif i - 1 < len(shown):
+            _mod_task(c, box, shown[i - 1], cfg.tasks.show_due, now.date(),
+                      more if i - 1 == len(shown) - 1 else 0)
 
 
 # ── main ──────────────────────────────────────────────
@@ -338,6 +402,8 @@ def render_panel(cfg: PanelConfig, data: dict, now: datetime.datetime | None = N
 
     if cfg.shabbat.enabled and data.get("shabbat_active"):
         _draw_shabbat(c, col, data)
+    elif side_view(cfg, data, now) == "tasks":
+        _draw_tasks_column(c, cfg, col, data, now)
     else:
         n = len(cfg.slots)
         rh = (Y1 - top) / n

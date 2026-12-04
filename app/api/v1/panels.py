@@ -42,8 +42,11 @@ def _check_id(panel_id: str) -> str:
     return panel_id
 
 
-async def _render(request: Request, cfg: PanelConfig, scenario: str = "normal") -> Response:
+async def _render(request: Request, cfg: PanelConfig, scenario: str = "normal",
+                  preview: bool = False) -> Response:
     data = await data_svc.get_panel_data(cfg, request.app.state.http_client, scenario)  # type: ignore[arg-type]
+    if preview and scenario == "normal":
+        data["force_view"] = "slots"   # the "tasks" button shows the other view
     png = await run_in_threadpool(render_panel, cfg, data)
     return Response(content=png, media_type="image/png", headers=_PNG_HEADERS)
 
@@ -90,11 +93,11 @@ async def preview(
     request: Request,
     panel_id: str,
     cfg: PanelConfig,
-    scenario: Literal["normal", "attention", "shabbat"] = Query("normal"),
+    scenario: Literal["normal", "attention", "shabbat", "tasks"] = Query("normal"),
     _: str = Depends(require_admin),
 ) -> Response:
     _check_id(panel_id)
-    return await _render(request, cfg, scenario)
+    return await _render(request, cfg, scenario, preview=True)
 
 
 @router.get("/api/ha/entities")
@@ -103,3 +106,9 @@ async def ha_entities(request: Request, domain: str = Query(...), _: str = Depen
         raise HTTPException(400, "unsupported domain")
     items, sample = await data_svc.list_entities(domain, request.app.state.http_client)
     return {"entities": items, "sample": sample}
+
+
+@router.get("/api/google/tasklists")
+async def google_tasklists(request: Request, _: str = Depends(require_admin)) -> dict:
+    items, sample = await data_svc.list_tasklists(request.app.state.http_client)
+    return {"lists": items, "sample": sample}

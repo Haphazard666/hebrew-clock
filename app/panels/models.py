@@ -83,6 +83,17 @@ class Sleep(BaseModel):
     _v = field_validator("start", "end")(_hhmm)
 
 
+class Tasks(BaseModel):
+    """Google Tasks view: the side column alternates between the module slots
+    and weather + open tasks. In each cycle of clock_min + tasks_min minutes,
+    the last tasks_min minutes show the tasks view."""
+    enabled: bool = False
+    lists: list[str] = Field(default_factory=list)   # Google task list ids; empty = all lists
+    clock_min: int = Field(default=1, ge=1, le=60)
+    tasks_min: int = Field(default=1, ge=1, le=60)
+    show_due: bool = True
+
+
 def default_slots() -> list[Slot]:
     return [
         Slot(module="temperature"),
@@ -103,6 +114,7 @@ class PanelConfig(BaseModel):
     shabbat: Shabbat = Field(default_factory=Shabbat)
     attention: Attention = Field(default_factory=Attention)
     sleep: Sleep = Field(default_factory=Sleep)
+    tasks: Tasks = Field(default_factory=Tasks)
 
     @field_validator("font")
     @classmethod
