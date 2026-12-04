@@ -1,0 +1,41 @@
+# Builds the panel firmware (XIAO ESP32-C3) and a merged image to flash at 0x0.
+# Free-plan budget: one ~5 min run per firmware change; artifact kept 3 days.
+name: firmware
+
+on:
+  push:
+    paths:
+      - "sketch/**"
+      - "platformio.ini"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio esptool
+      - run: pio run -e xiao
+      - name: Merge bootloader, partitions, boot_app0 and app
+        run: |
+          B=.pio/build/xiao
+          BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -1)
+          SHA=$(git rev-parse --short HEAD)
+          esptool.py --chip esp32c3 merge_bin -o hebclk-seeed-$SHA-merged.bin \
+            --flash_mode keep --flash_freq keep --flash_size keep \
+            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT_APP0" 0x10000 $B/firmware.bin
+          sha256sum hebclk-seeed-*-merged.bin | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hebclk-firmware
+          path: hebclk-seeed-*-merged.bin
+          retention-days: 3
