@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.panels import data as data_svc
 from app.panels import store
 from app.panels.models import MODULE_LABELS, PanelConfig, valid_panel_id
-from app.panels.render import render_panel
+from app.panels.render import israel_now, render_panel
 from app.services.clock import VALID_FONTS
 
 router = APIRouter()
@@ -42,6 +42,11 @@ def _check_id(panel_id: str) -> str:
     return panel_id
 
 
+def full_refresh_due(cfg: PanelConfig, minute: int) -> bool:
+    n = cfg.full_refresh_min
+    return bool(n) and minute % n == 0
+
+
 async def _render(request: Request, cfg: PanelConfig, scenario: str = "normal",
                   preview: bool = False) -> Response:
     data = await data_svc.get_panel_data(cfg, request.app.state.http_client, scenario)  # type: ignore[arg-type]
@@ -56,7 +61,11 @@ async def _render(request: Request, cfg: PanelConfig, scenario: str = "normal",
 @router.get("/panel/{panel_id}.png", response_class=Response,
             responses={200: {"content": {"image/png": {}}}})
 async def panel_png(request: Request, panel_id: str) -> Response:
-    return await _render(request, store.get_panel(_check_id(panel_id)))
+    cfg = store.get_panel(_check_id(panel_id))
+    resp = await _render(request, cfg)
+    if full_refresh_due(cfg, israel_now().minute):
+        resp.headers["X-Full-Refresh"] = "1"
+    return resp
 
 
 # ── config page + API (basic login) ───────────────────

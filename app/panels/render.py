@@ -234,13 +234,72 @@ def due_label(due: str | None, today: datetime.date) -> tuple[str | None, bool]:
     return f"{d.day}/{d.month}", False
 
 
+def _wrap(c: _Ctx, text: str, size: int, max_w: int, max_lines: int) -> list[str]:
+    """Word-wrap at a fixed size; the last line is cut with an ellipsis."""
+    f = c.font(size)
+
+    def width(t: str) -> int:
+        left, _, right, _ = c.d.textbbox((0, 0), t, font=f)
+        return right - left
+
+    lines: list[str] = []
+    cur = ""
+    for word in text.split():
+        cand = f"{cur} {word}".strip()
+        if width(cand) <= max_w or not cur:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] += "…"
+    while lines and width(lines[-1]) > max_w and len(lines[-1]) > 2:
+        lines[-1] = lines[-1][:-2] + "…"
+    return lines
+
+
 def _mod_task(c, box, task: dict, show_due: bool, today: datetime.date, more: int = 0) -> None:
+    """Task row: title at a steady size (one line, or two wrapped lines a bit
+    smaller) so Latin and Hebrew titles look alike, then the due line."""
     label, overdue = due_label(task.get("due"), today)
     small = label if show_due else None
     if more:
         extra = f"+{more} נוספות"
         small = f"{small} · {extra}" if small else extra
-    _row(c, box, "check", task["title"], small, inverted=overdue)
+
+    x0, y0, x1, y1 = box
+    h = y1 - y0
+    fg = 0
+    if overdue:
+        c.d.rectangle([x0 + 1, y0 + 1, x1 - 1, y1 - 1], fill=0)
+        fg = 255
+    isz = max(22, min(40, int(h * 0.45)))
+    pad = 14
+    cy = (y0 + y1) // 2
+    _icon(c.d, "check", x1 - pad - isz // 2, cy, isz, fill=fg)
+    tx = x1 - pad - isz - 12
+    max_w = tx - x0 - 10
+
+    one = max(20, min(30, int(h * 0.32)))
+    two = max(16, min(24, int(h * 0.25)))
+    size = one
+    lines = _wrap(c, task["title"], one, max_w, 1)
+    if lines and lines[0].endswith("…"):
+        size = two
+        lines = _wrap(c, task["title"], two, max_w, 2)
+    small_sz = max(14, min(19, int(h * 0.2)))
+    line_h = int(size * 1.15)
+    block = line_h * len(lines) + (int(small_sz * 1.3) if small else 0)
+    y = cy - block / 2 + line_h / 2
+    f = c.font(size)
+    for ln in lines:
+        c.d.text((tx, y), ln, font=f, fill=fg, anchor="rm")
+        y += line_h
+    if small:
+        c.text((tx, y - line_h / 2 + small_sz * 0.9), small, small_sz, max_w, fill=fg)
 
 
 # ── modes ─────────────────────────────────────────────

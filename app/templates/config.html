@@ -66,6 +66,7 @@
           </select>
         </label>
         <label class="inline"><input id="analog" type="checkbox"> שעון מחוגים</label>
+        <label>ריענון מלא כל (דקות, 0 = לא)<input id="full_min" type="number" min="0" max="60"></label>
         <label>מיקום (שם)<input id="loc_name" type="text"></label>
         <label>קו רוחב / קו אורך
           <span style="display:flex; gap:6px">
@@ -225,7 +226,7 @@ async function loadPanel(id) {
 
 function toForm() {
   $("name").value = cfg.name; $("font").value = cfg.font; $("date_line").value = cfg.date_line;
-  $("analog").checked = cfg.analog;
+  $("analog").checked = cfg.analog; $("full_min").value = cfg.full_refresh_min;
   $("loc_name").value = cfg.location.name; $("lat").value = cfg.location.lat; $("lon").value = cfg.location.lon;
   $("sh_en").checked = cfg.shabbat.enabled; $("sh_min").value = cfg.shabbat.minutes_before;
   const a = cfg.attention;
@@ -240,7 +241,7 @@ function toForm() {
 
 function fromForm() {
   cfg.name = $("name").value; cfg.font = $("font").value; cfg.date_line = $("date_line").value;
-  cfg.analog = $("analog").checked;
+  cfg.analog = $("analog").checked; cfg.full_refresh_min = parseInt($("full_min").value || "0");
   cfg.location = { name: $("loc_name").value, lat: parseFloat($("lat").value), lon: parseFloat($("lon").value) };
   cfg.shabbat = { enabled: $("sh_en").checked, minutes_before: parseInt($("sh_min").value || "0") };
   cfg.attention = {

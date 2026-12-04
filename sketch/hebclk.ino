@@ -317,6 +317,10 @@ void fetchAndDisplay() {
         Serial.println("HTTP begin failed");
         return;
     }
+    // The Haphazard server asks for a full refresh now and then (X-Full-Refresh: 1)
+    // to clear partial-refresh ghosting.
+    const char *hdrKeys[] = {"X-Full-Refresh"};
+    http.collectHeaders(hdrKeys, 1);
 
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
@@ -345,6 +349,7 @@ void fetchAndDisplay() {
             delay(1);
         }
     }
+    bool fullRefresh = http.header("X-Full-Refresh") == "1";
     http.end();
     Serial.printf("Downloaded %d bytes\n", pngLen);
     if (pngLen == 0) return;
@@ -362,10 +367,10 @@ void fetchAndDisplay() {
     if (rc != PNG_SUCCESS) { Serial.printf("PNG decode error: %d\n", rc); return; }
 
     display.epd2.writeImage(frameBuf, 0, 0, 800, 480, false, false, false);
-    display.epd2.refresh(true);   // always partial
+    display.epd2.refresh(!fullRefresh);   // partial, unless the server asked for a full one
     display.epd2.powerOff();
     refreshCount++;
-    Serial.printf("Display updated (partial refresh)\n");
+    Serial.printf("Display updated (%s refresh)\n", fullRefresh ? "full" : "partial");
 }
 
 // ── Info screens ─────────────────────────────────────
