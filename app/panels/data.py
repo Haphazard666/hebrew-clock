@@ -14,6 +14,8 @@ Contract (every value may be None):
   lab: {"ok": bool, "down": [{"name", "minutes"}]}
   jewish_date: str; shabbat: {"candles": "HH:MM", "havdalah": "HH:MM"}
   shabbat_active: bool
+  tasks: [{"title", "due": "YYYY-MM-DD" | None}]  (open tasks, sorted by due)
+  force_view: "slots" | "tasks"  (preview only)
 """
 from __future__ import annotations
 
@@ -28,9 +30,11 @@ from loguru import logger
 from app.core.config import settings
 from app.services import jewish_cal, weather
 
-Scenario = Literal["normal", "attention", "shabbat"]
+Scenario = Literal["normal", "attention", "shabbat", "tasks"]
 
 _HEBCAL = "https://www.hebcal.com"
+_G_TOKEN = "https://oauth2.googleapis.com/token"
+_G_TASKS = "https://tasks.googleapis.com/tasks/v1"
 
 
 # ── tiny TTL cache (per process) ──────────────────────
@@ -218,10 +222,91 @@ def shabbat_window_active(sh: dict | None, minutes_before: int, now: datetime.da
     return start <= now < end
 
 
+# ── Google Tasks (read only) ──────────────────────────
+
+def google_configured() -> bool:
+    return bool(settings.google_client_id and settings.google_client_secret
+                and settings.google_refresh_token)
+
+
+async def _google_token(client: httpx.AsyncClient) -> str | None:
+    async def fetch():
+        r = await client.post(_G_TOKEN, data={
+            "client_id": settings.google_client_id,
+            "client_secret": settings.google_client_secret,
+            "refresh_token": settings.google_refresh_token,
+            "grant_type": "refresh_token",
+        }, timeout=10)
+        r.raise_for_status()
+        return r.json()["access_token"]
+    # access tokens live 60 min; renew after 50
+    return await _cached("google_token", 50 * 60, fetch)
+
+
+async def _google_get(client: httpx.AsyncClient, path: str, params: dict | None = None) -> dict:
+    token = await _google_token(client)
+    if not token:
+        raise RuntimeError("no Google access token")
+    r = await client.get(f"{_G_TASKS}{path}", params=params,
+                         headers={"Authorization": f"Bearer {token}"}, timeout=10)
+    if r.status_code == 401:
+        _cache.pop("google_token", None)
+    r.raise_for_status()
+    return r.json()
+
+
+async def _tasklists(client: httpx.AsyncClient) -> list[dict] | None:
+    async def fetch():
+        j = await _google_get(client, "/users/@me/lists", {"maxResults": 100})
+        return [{"id": x["id"], "title": x.get("title", "")} for x in j.get("items", [])]
+    return await _cached("google_lists", 300, fetch)
+
+
+async def list_tasklists(client: httpx.AsyncClient) -> tuple[list[dict], bool]:
+    """Task lists for the /config checkboxes. Returns (lists, is_sample)."""
+    if google_configured():
+        lists = await _tasklists(client)
+        if lists is not None:
+            return lists, False
+    return [{"id": "sample-1", "title": "המשימות שלי"}, {"id": "sample-2", "title": "בית"}], True
+
+
+def sort_tasks(items: list[dict]) -> list[dict]:
+    """Open top-level tasks, dated first (oldest due first), then undated in
+    Google's own order."""
+    out = []
+    for i, t in enumerate(items):
+        if t.get("status") == "completed" or t.get("parent") or t.get("deleted") or t.get("hidden"):
+            continue
+        title = (t.get("title") or "").strip()
+        if not title:
+            continue
+        due = (t.get("due") or "")[:10] or None
+        out.append((due is None, due or "", t.get("position", ""), i, {"title": title, "due": due}))
+    out.sort(key=lambda x: x[:4])
+    return [x[4] for x in out]
+
+
+async def _google_tasks(cfg, client: httpx.AsyncClient) -> list[dict] | None:
+    if not google_configured():
+        return None
+    ids = list(cfg.tasks.lists)
+
+    async def fetch():
+        list_ids = ids or [x["id"] for x in (await _tasklists(client) or [])]
+        items: list[dict] = []
+        for lid in list_ids:
+            j = await _google_get(client, f"/lists/{lid}/tasks", {
+                "showCompleted": "false", "showHidden": "false", "maxResults": 100})
+            items.extend(j.get("items", []))
+        return sort_tasks(items)
+    return await _cached("google_tasks:" + ",".join(sorted(ids)), 300, fetch)
+
+
 # ── assemble ──────────────────────────────────────────
 
 async def get_panel_data(cfg, client: httpx.AsyncClient, scenario: Scenario = "normal") -> dict:
-    if scenario != "normal":
+    if scenario in ("attention", "shabbat"):
         return sample_data(scenario)
 
     now = datetime.datetime.now(_tz())
@@ -251,10 +336,25 @@ async def get_panel_data(cfg, client: httpx.AsyncClient, scenario: Scenario = "n
     data["shabbat"] = {"candles": _hhmm((sh or {}).get("candles_iso")),
                        "havdalah": _hhmm((sh or {}).get("havdalah_iso"))}
     data["shabbat_active"] = shabbat_window_active(sh, cfg.shabbat.minutes_before, now)
+
+    if cfg.tasks.enabled or scenario == "tasks":
+        data["tasks"] = await _google_tasks(cfg, client)
+    if scenario == "tasks":
+        if not data.get("tasks"):
+            data["tasks"] = SAMPLE_TASKS
+        data["force_view"] = "tasks"
     return data
 
 
 # ── sample data (preview scenarios, tests, no-HA dropdowns) ──
+
+SAMPLE_TASKS = [
+    {"title": "לחדש ביטוח רכב", "due": "2026-01-01"},
+    {"title": "להתקשר לחשמלאי", "due": None},
+    {"title": "לקנות פילטר למזגן", "due": None},
+    {"title": "לשלוח טופס 106", "due": None},
+    {"title": "להזמין טכנאי לדוד", "due": None},
+]
 
 def sample_data(scenario: Scenario = "normal") -> dict:
     data: dict = {
@@ -273,6 +373,7 @@ def sample_data(scenario: Scenario = "normal") -> dict:
         "jewish_date": "א׳ בכסלו",
         "shabbat_active": False,
         "shabbat": {"candles": "16:18", "havdalah": "17:33"},
+        "tasks": SAMPLE_TASKS,
     }
     if scenario == "attention":
         data["door"] = "unlocked"

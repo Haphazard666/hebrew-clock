@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     ha_token: str | None = None     # read-only HA user, long-lived token
     kuma_url: str | None = None     # Uptime Kuma base URL
     kuma_status_slug: str | None = None
+    # Google Tasks (read only). OAuth "Desktop app" client + a refresh token
+    # from `python -m app.tools.google_auth`. All three live in .env only.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_refresh_token: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
