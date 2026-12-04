@@ -1,4 +1,5 @@
-# Builds the panel firmware (XIAO ESP32-C3) and a merged image to flash at 0x0.
+# Builds the panel firmware (XIAO ESP32-C3): a merged image for a fresh flash at 0x0
+# (wipes settings), and the app alone for an update at 0x10000 (keeps Wi-Fi + passwords).
 # Free-plan budget: one ~5 min run per firmware change; artifact kept 3 days.
 name: firmware
 
@@ -33,9 +34,11 @@ jobs:
           esptool.py --chip esp32c3 merge_bin -o hebclk-seeed-$SHA-merged.bin \
             --flash_mode keep --flash_freq keep --flash_size keep \
             0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT_APP0" 0x10000 $B/firmware.bin
-          sha256sum hebclk-seeed-*-merged.bin | tee -a "$GITHUB_STEP_SUMMARY"
+          # App only: flash at 0x10000 to update without wiping Wi-Fi/settings (NVS).
+          cp $B/firmware.bin hebclk-seeed-$SHA-app-0x10000.bin
+          sha256sum hebclk-seeed-*.bin | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: hebclk-firmware
-          path: hebclk-seeed-*-merged.bin
+          path: hebclk-seeed-*.bin
           retention-days: 3
